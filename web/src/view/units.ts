@@ -11,12 +11,15 @@ const GAITS: Record<string, Gait> = {
   brute: { hopsPerSecond: 1.7, hop: 0.12, sway: 0.08, squash: 0.2 },
   imp: { hopsPerSecond: 5, hop: 0.16, sway: 0.16, squash: 0 },
   jelly: { hopsPerSecond: 2, hop: 0.35, sway: 0, squash: 0.28 },
+  bat: { hopsPerSecond: 5, hop: 0.25, sway: 0.12, squash: 0.45 },
+  thief: { hopsPerSecond: 4.6, hop: 0.16, sway: 0.22, squash: 0 },
   jellyling: { hopsPerSecond: 2.8, hop: 0.35, sway: 0, squash: 0.28 },
   boss: { hopsPerSecond: 1.2, hop: 0.12, sway: 0.13, squash: 0.03 },
 };
 /** Everyone leaps out of the rift, some higher than others. */
 const LEAP = { time: 0.55, height: 3 };
 const POP_IN = 0.28;
+const ALTITUDE = 1.7;
 const MAX_CORPSES = 220;
 const GRAVITY = 22;
 
@@ -76,7 +79,7 @@ export class UnitView {
       const lunge = h.attacking[i] ? Math.max(0, Math.sin(clock * 12 + h.phase[i] * 9)) * 0.55 : 0;
       this.e.set(lunge, cheering ? h.phase[i] * 6 : Math.atan2(h.tx[i], h.tz[i]), Math.cos(beat) * gait.sway);
       this.q.setFromEuler(this.e);
-      this.p.set(h.x[i], bounce * gait.hop * scale * (cheering ? 3 : 1) + this.leap(h, i), h.z[i]);
+      this.p.set(h.x[i], bounce * gait.hop * scale * (cheering ? 3 : 1) + this.leap(h, i) + (h.stats(i).flies ? ALTITUDE * Math.min(1, h.age[i] * 2) : 0), h.z[i]);
       this.v.set(scale / Math.sqrt(squash), scale * squash, scale / Math.sqrt(squash));
       this.put(k, h.flash[i] > 0 ? 1 : 0, h.slow[i] > 0 ? 1 : 0);
       decals.shadow(h.x[i], h.z[i], scale * 0.52);

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { CONFIG, type TowerKind } from '../config.ts';
+import type { Commander } from '../sim/commander.ts';
 import type { Defense, Tower } from '../sim/defense.ts';
 import { LANE_LENGTH, lanePoint } from '../sim/lane.ts';
 import { Mark, type Decals } from './decals.ts';
 import type { Fx } from './fx.ts';
-import { castleGeometry, gateGeometry, padGeometry, rubbleGeometry, scaffoldGeometry, towerGeometry, wallGeometry } from './models.ts';
+import { castleGeometry, gateGeometry, padGeometry, rubbleGeometry, scaffoldGeometry, towerGeometry, wagonGeometry, wallGeometry } from './models.ts';
 
 const MAX_ARROWS = 160;
+/** The gate lifts for a wagon this close. */
+const GATE_OPENS_AT = 4.5;
+const GATE_LIFT = 2.6;
 const MAX_SHELLS = 40;
 const SHELL_APEX = 7.5;
 const MUZZLE = 3;
@@ -24,17 +28,18 @@ export class Kingdom {
   private readonly castle: THREE.Mesh;
   private readonly gate: THREE.Mesh;
   private readonly pads: PadView[];
+  private readonly wagons: THREE.Mesh[];
   private readonly arrows: THREE.InstancedMesh;
   private readonly shells: THREE.InstancedMesh;
   private readonly towers = new Map<string, THREE.BufferGeometry>();
   private readonly dummy = new THREE.Object3D();
-  private castleHp = CONFIG.castle.hp;
+  private castleHp = 0;
   private jolt = 0;
   private collapse = 0;
   /** The static shadow map is only redrawn when something that casts into it has changed. */
   shadowsDirty = true;
 
-  constructor(scene: THREE.Scene, solid: THREE.Material) {
+  constructor(scene: THREE.Scene, solid: THREE.Material, wagons: number) {
     const add = (geometry: THREE.BufferGeometry, at: { x: number; z: number }, turn = 0) => {
       const mesh = new THREE.Mesh(geometry, solid);
       mesh.position.set(at.x, 0, at.z);
@@ -56,13 +61,15 @@ export class Kingdom {
       view.tower.visible = view.scaffold.visible = view.rubble.visible = false;
       return view;
     });
+    const cart = wagonGeometry();
+    this.wagons = Array.from({ length: wagons }, () => add(cart, { x: 0, z: 0 }));
+    for (const wagon of this.wagons) wagon.castShadow = false;
     this.arrows = projectiles(scene, new THREE.BoxGeometry(0.09, 0.09, 0.85), '#fffdf0', MAX_ARROWS);
     this.shells = projectiles(scene, new THREE.IcosahedronGeometry(0.42, 1), '#2b2d3d', MAX_SHELLS);
   }
 
   reset(): void {
     this.collapse = this.jolt = 0;
-    this.castleHp = CONFIG.castle.hp;
     this.castle.position.y = 0;
     this.castle.rotation.z = 0;
     for (const pad of this.pads) { pad.rubble.visible = false; pad.recoil = 0; }
@@ -86,12 +93,13 @@ export class Kingdom {
     if (view) view.rubble.visible = true;
   }
 
-  update(d: Defense, dt: number, won: boolean, decals: Decals, fx: Fx): void {
+  update(d: Defense, commander: Commander, dt: number, won: boolean, decals: Decals, fx: Fx): void {
     this.updateCastle(d, dt, won, fx);
     if (this.gate.visible !== d.gateHp > 0) {
       this.gate.visible = d.gateHp > 0;
       this.shadowsDirty = true;
     }
+    this.updateWagons(commander, dt, decals);
     d.pads.forEach((pad, i) => this.updatePad(this.pads[i], pad.tower, dt));
     this.drawArrows(d);
     this.drawShells(d, decals, fx);
@@ -103,7 +111,7 @@ export class Kingdom {
     this.jolt = Math.max(0, this.jolt - dt * 8);
     this.castle.scale.set(1 + this.jolt * 0.008, 1 - this.jolt * 0.014, 1 + this.jolt * 0.008);
     const { x, z } = this.castleAt;
-    const damage = 1 - d.castleHp / CONFIG.castle.hp;
+    const damage = 1 - d.castleHp / d.level.castleHp;
     if (!won) {
       if (damage > 0.25 && Math.random() < damage * dt * 16) fx.smoke(x + (Math.random() - 0.5) * 9, 4.5, z - 3, 2, 0.6);
       return;
@@ -117,6 +125,24 @@ export class Kingdom {
       fx.explode(x + (Math.random() - 0.5) * 11, z - Math.random() * 7, 2.6);
       fx.shake(0.25);
     }
+  }
+
+  private updateWagons(commander: Commander, dt: number, decals: Decals): void {
+    let lift = 0;
+    commander.wagons.forEach((w, i) => {
+      const mesh = this.wagons[i];
+      mesh.visible = w.standing;
+      if (!w.standing) return;
+      mesh.position.set(w.x, Math.abs(Math.sin(w.s * 2.2)) * 0.12, w.z);
+      mesh.rotation.set(0, Math.atan2(w.tx, w.tz), Math.sin(w.s * 2.2) * 0.05);
+      decals.shadow(w.x, w.z, 1.5);
+      decals.add(Mark.ring, w.x, w.z, 1.9, 0, '#ffd21f', 0.6 + 0.3 * Math.sin(w.s * 5));
+      if (Math.abs(w.s - CONFIG.lane.gateAt) < GATE_OPENS_AT) lift = GATE_LIFT;
+    });
+    const step = lift - this.gate.position.y;
+    if (step === 0) return;
+    this.gate.position.y += Math.sign(step) * Math.min(Math.abs(step), dt * 6);
+    this.shadowsDirty = true;
   }
 
   private updatePad(view: PadView, tower: Tower | null, dt: number): void {
@@ -180,7 +206,7 @@ export class Kingdom {
   }
 }
 
-export const progress = (tower: Tower): number => tower.build ? Math.min(1, tower.build.elapsed / CONFIG.builder.buildTime) : 1;
+export const progress = (tower: Tower): number => tower.build ? Math.min(1, tower.build.elapsed / CONFIG.commander.buildTime) : 1;
 
 function projectiles(scene: THREE.Scene, geometry: THREE.BufferGeometry, color: string, capacity: number): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.3 }), capacity);

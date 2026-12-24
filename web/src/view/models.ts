@@ -71,6 +71,23 @@ const UNITS: Record<Exclude<UnitKind, 'jellyling'>, () => THREE.BufferGeometry> 
     part(box(), C.jellyCore, [0.13, 0.4, 0.37], [0.1, 0.16, 0.06]),
     part(box(), C.jellyCore, [0, 0.24, 0.38], [0.18, 0.05, 0.05]),
   ]),
+  bat: () => build([
+    part(ball(0), C.bat, [0, 0.4, 0], [0.27, 0.25, 0.3]),
+    ...[-1, 1].flatMap((side) => [
+      part(cone(3), C.batWing, [side * 0.5, 0.46, -0.05], [0.3, 0.62, 0.07], [Math.PI / 2, 0, side * 1.35]),
+      part(cone(4), C.bat, [side * 0.14, 0.68, 0.02], [0.08, 0.24, 0.08]),
+      part(box(), C.eye, [side * 0.11, 0.45, 0.27], [0.1, 0.09, 0.05]),
+      part(cone(3), C.horn, [side * 0.07, 0.26, 0.27], [0.04, 0.14, 0.04], [Math.PI, 0, 0]),
+    ]),
+  ]),
+  thief: () => build([
+    part(drum(0.13, 0.28, 0.46, 6), C.thief, [0, 0.25, 0]),
+    part(cone(6), C.thief, [0, 0.7, -0.02], [0.29, 0.56, 0.29], [-0.18, 0, 0]),
+    part(ball(0), C.thiefDark, [0, 0.58, 0.08], [0.2, 0.18, 0.19]),
+    part(box(), C.eye, [-0.08, 0.6, 0.25], [0.09, 0.06, 0.05]),
+    part(box(), C.eye, [0.08, 0.6, 0.25], [0.09, 0.06, 0.05]),
+    part(ball(0), C.gold, [-0.2, 0.44, -0.26], [0.23, 0.25, 0.21]),
+  ]),
   boss: () => build([
     part(box(), C.bossDark, [-0.2, 0.14, 0], [0.22, 0.3, 0.3]),
     part(box(), C.bossDark, [0.2, 0.14, 0], [0.22, 0.3, 0.3]),
@@ -241,10 +258,25 @@ export const riftRimGeometry = (radius: number): THREE.BufferGeometry => build(
   }).flat(),
 );
 
-export const treeGeometry = (): THREE.BufferGeometry => build([
+const treeOf = (leaf: string, light: string): THREE.BufferGeometry => build([
   part(drum(0.14, 0.2, 0.7, 5), C.trunk, [0, 0.35, 0]),
-  part(cone(7), C.leaf, [0, 1.15, 0], [0.95, 1.4, 0.95]),
-  part(cone(7), C.leafLight, [0, 1.95, 0], [0.68, 1.2, 0.68]),
+  part(cone(7), leaf, [0, 1.15, 0], [0.95, 1.4, 0.95]),
+  part(cone(7), light, [0, 1.95, 0], [0.68, 1.2, 0.68]),
+]);
+export const treeGeometry = (): THREE.BufferGeometry => treeOf(C.leaf, C.leafLight);
+export const goldenTreeGeometry = (): THREE.BufferGeometry => treeOf(C.goldLeaf, C.goldLeafLight);
+
+/** The kingdom's money on the move, facing +z. */
+export const wagonGeometry = (): THREE.BufferGeometry => build([
+  part(box(), C.wood, [0, 0.62, -0.3], [1.15, 0.5, 1.6]),
+  part(box(), C.roof, [0, 0.42, -0.3], [1.25, 0.16, 1.7]),
+  part(ball(0), C.gold, [0, 1, -0.3], [0.52, 0.42, 0.72]),
+  part(ball(0), C.goldLeafLight, [0.15, 1.2, -0.5], 0.26),
+  ...[-0.62, 0.62].flatMap((x) => [-0.8, 0.25].map((z) => part(drum(0.34, 0.34, 0.14, 8), C.door, [x, 0.34, z], 1, [0, 0, Math.PI / 2]))),
+  part(box(), C.wall, [0, 0.72, 1.15], [0.42, 0.46, 0.85]),
+  part(box(), C.wall, [0, 1.08, 1.62], [0.28, 0.42, 0.36]),
+  ...[-0.14, 0.14].flatMap((x) => [0.85, 1.45].map((z) => part(box(), C.wallShade, [x, 0.26, z], [0.12, 0.52, 0.12]))),
+  ...flag(0, 0.9, -1, 1.1),
 ]);
 
 export const rockGeometry = (): THREE.BufferGeometry => build([part(ball(0), C.rock, [0, 0.15, 0], [0.45, 0.32, 0.38])]);

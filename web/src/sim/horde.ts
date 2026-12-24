@@ -1,29 +1,43 @@
-import { CONFIG, type UnitKind, type UnitStats } from '../config.ts';
+import { CONFIG, type UnitKind, type UnitStats, type Weapon } from '../config.ts';
 import type { SimEvent } from './events.ts';
 import { LANE_LENGTH, laneAt, type LanePoint } from './lane.ts';
 import type { Rng } from './rng.ts';
 
-export const KINDS: UnitKind[] = ['goblin', 'brute', 'imp', 'jelly', 'jellyling', 'boss'];
+export const KINDS: UnitKind[] = ['goblin', 'brute', 'imp', 'jelly', 'bat', 'thief', 'jellyling', 'boss'];
 export const BOSS = KINDS.indexOf('boss');
 const STATS: UnitStats[] = KINDS.map((k) => CONFIG.units[k]);
 
-/** Not latched onto any tower. */
+/** No target: takes the road, and whatever is beside it. */
 export const NONE = -1;
+/** Sent at the gate or the castle: stops for nothing on the way. */
+export const WALL = -2;
 
 const CELL = 0.8;
-const LAT_SPAN = 9;
+const LAT_SPAN = 11;
 const COLS = Math.ceil((LAT_SPAN * 2) / CELL);
 const ROWS = Math.ceil((LANE_LENGTH + 4) / CELL);
 /** Units pushed apart move at most this far per step, so a packed spawn relaxes, not explodes. */
 const MAX_PUSH = 0.09;
 const LUNGE_DISTANCE = 2.4;
+const ROBBER_SIGHT = 1;
+/** Units leaving a tower stroll back to the road at no more than this. */
+const RETURN_SPEED = 6;
 const KNOCKBACK_DAMPING = 7;
 const FLASH = 0.1;
 /** A flash needs a gap before the next, or a boss under constant fire would just stay white. */
 const FLASH_REST = 0.18;
 
-/** A tower or wall as the horde sees it. */
-export interface Obstacle { s: number; lat: number; standing: boolean; attackers: number }
+/** A place off the road that units gather around: a tower, a grove or a wagon. */
+export interface Target {
+  s: number;
+  lat: number;
+  standing: boolean;
+  attackers: number;
+  /** Units spread out between these distances from its centre. */
+  readonly ring: readonly [number, number];
+  /** Who stops here unasked. */
+  readonly lures: 'besiegers' | 'robbers' | 'nobody';
+}
 
 /**
  * All living units, as parallel arrays with stable slots: a slot stays the same unit until it
@@ -45,6 +59,9 @@ export class Horde {
   readonly flash = new Float32Array(CONFIG.maxUnits);
   readonly age = new Float32Array(CONFIG.maxUnits);
   readonly phase = new Float32Array(CONFIG.maxUnits);
+  /** The target it was sent at: an index, WALL, or NONE. */
+  readonly goal = new Int16Array(CONFIG.maxUnits);
+  /** The target it is gathered around right now, or NONE. */
   readonly latch = new Int16Array(CONFIG.maxUnits);
   readonly tier = new Uint8Array(CONFIG.maxUnits);
   /** Came through the rift, as opposed to being born of a split. */
@@ -77,7 +94,7 @@ export class Horde {
   }
 
   /** Returns the slot, or NONE at the unit ceiling. */
-  spawn(kind: UnitKind, s: number, lat: number, tier = 1): number {
+  spawn(kind: UnitKind, s: number, lat: number, goal = NONE, tier = 1): number {
     let i = this.free.pop();
     if (i === undefined) {
       if (this.top >= CONFIG.maxUnits) return NONE;
@@ -94,6 +111,7 @@ export class Horde {
     this.ks[i] = this.kl[i] = this.slow[i] = this.age[i] = this.incoming[i] = 0;
     this.flash[i] = -FLASH_REST;
     this.phase[i] = this.rng();
+    this.goal[i] = goal;
     this.latch[i] = NONE;
     this.tier[i] = tier;
     this.slamIn[i] = CONFIG.boss.slam.interval;
@@ -111,25 +129,29 @@ export class Horde {
     return this.kind[i] === BOSS ? base * CONFIG.boss.scaleByTier[this.tier[i] - 1] : base;
   }
 
-  speedOf(i: number, frenzy: boolean): number {
+  speedOf(i: number): number {
     let v = this.stats(i).speed;
     if (this.kind[i] === BOSS) v *= CONFIG.boss.speedByTier[this.tier[i] - 1];
     if (this.buffed[i]) v *= CONFIG.boss.aura.speed;
     if (this.slow[i] > 0) v *= CONFIG.towers.frost.slow;
-    if (frenzy) v *= CONFIG.pressure.frenzySpeed;
     // No two units keep step, which is what makes a batch string out into a flood.
     return v * (0.88 + this.phase[i] * 0.24);
   }
 
   /** (kx, kz) is the world direction and strength of the blow. */
-  hurt(i: number, amount: number, kx: number, kz: number): void {
+  hurt(i: number, weapon: Weapon, amount: number, kx: number, kz: number): void {
     if (!this.alive[i]) return;
-    this.hp[i] -= this.buffed[i] ? amount * CONFIG.boss.aura.damageTaken : amount;
+    this.hp[i] -= amount * this.vulnerability(i, weapon);
     if (this.flash[i] <= -FLASH_REST) this.flash[i] = FLASH;
     const give = this.stats(i).knockback;
     this.ks[i] += (kx * this.tx[i] + kz * this.tz[i]) * give;
     this.kl[i] += (-kx * this.tz[i] + kz * this.tx[i]) * give;
     if (this.hp[i] <= 0) this.kill(i, kx, kz);
+  }
+
+  /** What a hit by this weapon is multiplied by. */
+  vulnerability(i: number, weapon: Weapon): number {
+    return (CONFIG.taken[KINDS[this.kind[i]]][weapon] ?? 1) * (this.buffed[i] ? CONFIG.boss.aura.damageTaken : 1);
   }
 
   kill(i: number, kx = 0, kz = 0): void {
@@ -140,9 +162,9 @@ export class Horde {
     this.free.push(i);
     this.events.push({ type: 'death', kind, x: this.x[i], z: this.z[i], vx: kx, vz: kz, scale: this.scaleOf(i) });
     if (!split) return;
-    const { s, lat } = { s: this.s[i], lat: this.lat[i] };
+    const { s, lat, goal } = { s: this.s[i], lat: this.lat[i], goal: this.goal[i] };
     for (let n = 0; n < split.count; n++) {
-      const child = this.spawn(split.into, s, lat + (n - (split.count - 1) / 2) * 0.4);
+      const child = this.spawn(split.into, s, lat + (n - (split.count - 1) / 2) * 0.4, goal);
       if (child === NONE) return;
       this.summoned[child] = 0;
       this.ks[child] = -1 + this.rng() * 4;
@@ -164,16 +186,16 @@ export class Horde {
   }
 
   /** Moves everyone one step. `wall` is the s nobody may pass. */
-  move(dt: number, frenzy: boolean, wall: number, towers: Obstacle[]): void {
+  move(dt: number, wall: number, targets: Target[]): void {
     this.markBuffed();
-    this.latchOn(towers);
+    this.latchOn(targets);
     for (let i = 0; i < this.top; i++) {
       if (!this.alive[i]) continue;
-      const v = this.speedOf(i, frenzy);
+      const v = this.speedOf(i);
       this.age[i] += dt;
       this.slow[i] = Math.max(0, this.slow[i] - dt);
       this.flash[i] = Math.max(-FLASH_REST, this.flash[i] - dt);
-      if (this.latch[i] !== NONE) this.stepToTower(i, v * dt, towers[this.latch[i]]);
+      if (this.latch[i] !== NONE) this.gather(i, v * dt, targets[this.latch[i]]);
       else {
         this.s[i] += v * dt;
         this.lat[i] += Math.sin(this.age[i] * 1.7 + this.phase[i] * 40) * 0.35 * dt;
@@ -187,14 +209,16 @@ export class Horde {
     this.fillGrid();
     this.separate();
     for (let i = 0; i < this.top; i++) {
-      if (this.alive[i]) this.confine(i, wall, dt);
+      if (this.alive[i]) this.confine(i, this.stats(i).flies ? LANE_LENGTH : wall, dt);
     }
   }
 
-  private stepToTower(i: number, step: number, tower: Obstacle): void {
+  private gather(i: number, step: number, target: Target): void {
     const angle = this.phase[i] * Math.PI * 2;
-    const ds = tower.s + Math.cos(angle) * 1.45 - this.s[i];
-    const dl = tower.lat + Math.sin(angle) * 1.45 - this.lat[i];
+    const [inner, outer] = target.ring;
+    const r = inner + (outer - inner) * ((this.phase[i] * 97) % 1);
+    const ds = target.s + Math.cos(angle) * r - this.s[i];
+    const dl = target.lat + Math.sin(angle) * r - this.lat[i];
     const d = Math.hypot(ds, dl);
     if (d < 0.05) return;
     const k = Math.min(1, step / d);
@@ -202,24 +226,37 @@ export class Horde {
     this.lat[i] += dl * k;
   }
 
-  private latchOn(towers: Obstacle[]): void {
-    for (const t of towers) t.attackers = 0;
+  private latchOn(targets: Target[]): void {
+    for (const t of targets) t.attackers = 0;
     for (let i = 0; i < this.top; i++) {
+      if (!this.alive[i]) continue;
+      if (this.goal[i] >= 0 && !targets[this.goal[i]].standing) this.goal[i] = NONE;
       const at = this.latch[i];
-      if (!this.alive[i] || at === NONE) continue;
-      if (towers[at].standing) towers[at].attackers++;
+      if (at === NONE) continue;
+      if (targets[at].standing) targets[at].attackers++;
       else this.latch[i] = NONE;
     }
-    for (let n = 0; n < towers.length; n++) {
-      const t = towers[n];
-      if (!t.standing) continue;
-      for (let i = 0; i < this.top && t.attackers < CONFIG.maxAttackersPerTower; i++) {
-        if (!this.alive[i] || this.latch[i] !== NONE || !this.stats(i).attacksTowers) continue;
-        if (Math.abs(this.s[i] - t.s) > LUNGE_DISTANCE || this.lat[i] * t.lat < 0) continue;
-        this.latch[i] = n;
-        t.attackers++;
+    for (let i = 0; i < this.top; i++) {
+      if (!this.alive[i] || this.latch[i] !== NONE || this.goal[i] === WALL) continue;
+      const goal = this.goal[i];
+      if (goal >= 0) {
+        // Anyone who has overshot, or whose wagon has rolled past, turns back for it.
+        if (this.s[i] > targets[goal].s - LUNGE_DISTANCE) this.latch[i] = goal;
+        continue;
       }
+      const n = targets.findIndex((t) => this.isLured(i, t));
+      if (n < 0) continue;
+      this.latch[i] = n;
+      targets[n].attackers++;
     }
+  }
+
+  private isLured(i: number, t: Target): boolean {
+    if (!t.standing || t.lures === 'nobody') return false;
+    const distance = Math.abs(this.s[i] - t.s);
+    if (t.lures === 'robbers') return !!this.stats(i).robs && distance < ROBBER_SIGHT;
+    return this.stats(i).attacksTowers && distance < LUNGE_DISTANCE
+      && this.lat[i] * t.lat >= 0 && t.attackers < CONFIG.maxPassersPerTower;
   }
 
   private markBuffed(): void {
@@ -301,7 +338,8 @@ export class Horde {
     if (this.latch[i] === NONE) {
       const edge = CONFIG.lane.halfWidth - radius;
       const inside = Math.max(-edge, Math.min(edge, this.lat[i]));
-      this.lat[i] += (inside - this.lat[i]) * Math.min(1, 9 * dt);
+      const back = RETURN_SPEED * dt;
+      this.lat[i] += Math.max(-back, Math.min(back, inside - this.lat[i]));
     }
     this.place(i);
   }

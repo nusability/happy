@@ -1,4 +1,4 @@
-import type { TowerKind, UnitKind } from '../config.ts';
+import type { Tech, TowerKind, UnitKind } from '../config.ts';
 
 /** What happened in the simulation, for the view to make a fuss about. It never flows back. */
 export type SimEvent =
@@ -13,6 +13,10 @@ export type SimEvent =
   | { type: 'buildDone'; pad: number; kind: TowerKind; level: number }
   | { type: 'towerDown'; x: number; z: number }
   | { type: 'gateDown' }
-  | { type: 'frenzy' }
-  | { type: 'rally' }
+  | { type: 'research'; tech: Tech }
+  | { type: 'wagonOut' }
+  | { type: 'wagonRobbed'; x: number; z: number }
+  /** Gold for the horde. */
+  | { type: 'loot'; x: number; z: number; amount: number }
+  | { type: 'bought'; what: UnitKind }
   | { type: 'over'; won: boolean };

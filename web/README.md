@@ -18,13 +18,16 @@ npm run build     # one self-contained dist/index.html
 npm run balance   # bots play whole matches headless: win rate, match length, crowd size
 ```
 
-Keys: `1` `2` `3` cards · `B` boss · `U` upgrade boss · `R` restart.
+`npm run balance 8 5` plays level 5 eight times per bot. Add `#level-5` to the address to open on a level.
+
+Keys: `1`–`6` cards · `B` boss · `U` buy or upgrade boss · `R` restart.
 
 ## Where things are
 
 | | |
 |---|---|
-| `src/config.ts` | **Every tunable**: unit stats, batch sizes, towers, build intervals, boss, pressure, the road |
-| `src/sim/` | The rules, without a view: `match` runs `horde`, `defense`, `hand` and `bossSlot`, and emits `events` |
+| `src/config.ts` | **Every tunable**: unit stats, who beats what, prices, towers, the commander, boss, the road |
+| `src/levels.ts` | The levels, as data: what each side owns and earns, which pads and woods exist, the tips |
+| `src/sim/` | The rules, without a view: `match` runs `horde` (units), `roster` (your gold and classes), `defense` (towers) and `commander` (the kingdom's gold and plans), and emits `events` |
 | `src/view/` | The scene: `theatre` turns state and events into units, buildings, rift, particles and numbers |
 | `src/ui/` | The HUD |

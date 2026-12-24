@@ -102,6 +102,7 @@ function framePoints(): THREE.Vector3[] {
   for (let s = -1; s <= LANE_LENGTH; s += 2) for (const side of [-1, 1]) at(s, side * (CONFIG.lane.halfWidth + 0.6), 0);
   for (const pad of CONFIG.pads) for (const extra of [-1.2, 1.2]) for (const y of [0, 3.5]) at(pad.at, pad.side + extra, y);
   for (const side of [-6, 6]) for (const y of [0, 7.5]) at(LANE_LENGTH + 1, side, y);
+  for (const grove of CONFIG.groves) for (const extra of [-2.4, 2.4]) at(grove.at, grove.side + extra, 1);
   at(LANE_LENGTH + 5, 0, 11.5);
   return points;
 }

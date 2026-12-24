@@ -1,6 +1,7 @@
 import { CONFIG, type TowerKind } from '../config.ts';
+import type { Level } from '../levels.ts';
 import type { SimEvent } from './events.ts';
-import { BOSS, NONE, type Horde, type Obstacle } from './horde.ts';
+import { BOSS, NONE, type Horde, type Target } from './horde.ts';
 import { LANE_LENGTH, lanePoint } from './lane.ts';
 import type { Rng } from './rng.ts';
 
@@ -8,6 +9,8 @@ export interface Tower {
   kind: TowerKind;
   /** 0 while the first level is under construction. */
   level: number;
+  /** All the gold that went into it, half of which is the horde's when it falls. */
+  invested: number;
   hp: number;
   maxHp: number;
   cooldown: number;
@@ -15,7 +18,7 @@ export interface Tower {
   build: { elapsed: number; toLevel: number } | null;
 }
 
-export interface Pad extends Obstacle { x: number; z: number; tower: Tower | null }
+export interface Pad extends Target { x: number; z: number; tower: Tower | null }
 
 export interface Arrow {
   fromX: number; fromY: number; fromZ: number;
@@ -29,116 +32,97 @@ export interface Shell {
   damage: number; elapsed: number; flight: number; radius: number;
 }
 
-const TOWER_KINDS = Object.keys(CONFIG.builder.weights) as TowerKind[];
-const MAX_LEVEL = CONFIG.towerLevels.hp.length;
 const ARROW_KNOCKBACK = 2.2;
 const BATTLEMENTS = { height: 4.2, halfWidth: 3 };
 const TOWER_TOP = 3;
 
-/** The happy kingdom: gate, castle, towers, everything they fire, and who builds them. */
+/** The happy kingdom: gate, castle, towers, and everything they fire. */
 export class Defense {
   readonly pads: Pad[];
   readonly arrows: Arrow[] = [];
   readonly shells: Shell[] = [];
-  gateHp = CONFIG.gate.hp;
-  castleHp = CONFIG.castle.hp;
-  nextBuildIn = CONFIG.builder.interval;
+  gateHp: number;
+  castleHp: number;
+  readonly level: Level;
   private guardCooldown = 0;
   private readonly horde: Horde;
   private readonly rng: Rng;
   private readonly events: SimEvent[];
   private readonly castle = lanePoint(LANE_LENGTH);
 
-  constructor(horde: Horde, rng: Rng, events: SimEvent[]) {
+  constructor(level: Level, horde: Horde, rng: Rng, events: SimEvent[]) {
+    this.level = level;
+    this.gateHp = level.gateHp;
+    this.castleHp = level.castleHp;
     this.horde = horde;
     this.rng = rng;
     this.events = events;
-    this.pads = CONFIG.pads.map(({ at, side, start }) => {
+    this.pads = CONFIG.pads.map(({ at, side }, i) => {
+      const start = level.towers[i];
       const { x, z } = lanePoint(at, side);
-      return { s: at, lat: side, x, z, attackers: 0, standing: !!start, tower: start ? this.raise(start, 1) : null };
+      return {
+        s: at, lat: side, x, z, attackers: 0, standing: !!start, ring: [1.35, 3], lures: 'besiegers',
+        tower: start ? this.raise(start, 1, CONFIG.towers[start].cost) : null,
+      };
     });
   }
 
   /** The point on the lane the horde can't pass yet. */
   get wall(): number { return this.gateHp > 0 ? CONFIG.lane.gateAt : LANE_LENGTH; }
 
-  step(dt: number, elapsed: number, rallying: boolean): void {
-    this.build(dt * (rallying ? CONFIG.pressure.rallyBuildSpeed : 1), elapsed);
-    if (rallying) this.castleHp = Math.min(CONFIG.castle.hp, this.castleHp + CONFIG.pressure.rallyRepairPerSecond * dt);
+  step(dt: number): void {
+    this.build(dt);
     this.pads.forEach((pad, i) => this.fire(pad, i, dt));
     this.guard(dt);
     this.flyArrows(dt);
     this.flyShells(dt);
   }
 
-  hitPad(pad: Pad, amount: number): void {
+  /** Returns the gold that falls out if this brings the tower down. */
+  hitPad(pad: Pad, amount: number): number {
     const { tower } = pad;
-    if (!tower) return;
+    if (!tower) return 0;
     tower.hp -= amount;
-    if (tower.hp > 0) return;
+    if (tower.hp > 0) return 0;
     pad.tower = null;
     pad.standing = false;
     this.events.push({ type: 'towerDown', x: pad.x, z: pad.z });
+    return Math.round(tower.invested * CONFIG.gold.towerLoot);
   }
 
-  /** Damages whatever bars the lane at its current end: the gate, then the castle. */
-  hitWall(amount: number): void {
-    if (this.gateHp > 0) {
-      this.gateHp = Math.max(0, this.gateHp - amount);
-      if (this.gateHp === 0) this.events.push({ type: 'gateDown' });
-    } else this.castleHp = Math.max(0, this.castleHp - amount);
+  hitGate(amount: number): void {
+    if (this.gateHp <= 0) return;
+    this.gateHp = Math.max(0, this.gateHp - amount);
+    if (this.gateHp === 0) this.events.push({ type: 'gateDown' });
   }
 
-  private raise(kind: TowerKind, level: number): Tower {
-    const hp = CONFIG.towers[kind].hp * CONFIG.towerLevels.hp[Math.max(1, level) - 1];
-    return { kind, level, hp, maxHp: hp, cooldown: this.rng() * CONFIG.towers[kind].interval, build: null };
-  }
+  hitCastle(amount: number): void { this.castleHp = Math.max(0, this.castleHp - amount); }
 
-  // The commander ------------------------------------------------------------------------
-
-  private build(dt: number, elapsed: number): void {
-    for (let i = 0; i < this.pads.length; i++) {
-      const { tower } = this.pads[i];
-      if (!tower?.build) continue;
-      tower.build.elapsed += dt;
-      if (tower.build.elapsed < CONFIG.builder.buildTime) continue;
-      const level = tower.build.toLevel;
-      this.pads[i].tower = this.raise(tower.kind, level);
-      this.events.push({ type: 'buildDone', pad: i, kind: tower.kind, level });
-    }
-    this.nextBuildIn -= dt;
-    if (this.nextBuildIn > 0) return;
-    this.nextBuildIn += CONFIG.builder.interval;
-    const jobs = CONFIG.builder.jobs.filter((j) => elapsed >= j.from).at(-1)!.count;
-    for (let n = 0; n < jobs; n++) this.startJob();
-  }
-
-  private startJob(): void {
-    const indices = this.pads.map((_, i) => i);
-    const free = indices.filter((i) => !this.pads[i].tower);
-    const upgradable = indices.filter((i) => {
-      const t = this.pads[i].tower;
-      return t && !t.build && t.level < MAX_LEVEL;
-    });
-    if (!free.length && !upgradable.length) return;
-    const expand = free.length > 0 && (!upgradable.length || this.rng() < CONFIG.builder.newTowerChance);
-    const options = expand ? free : upgradable;
-    const index = options[Math.floor(this.rng() * options.length)];
+  /** The masons have their gold: a new tower, or the next level of the one that stands here. */
+  startJob(index: number, kind: TowerKind, toLevel: number, cost: number): void {
     const pad = this.pads[index];
-    if (expand) {
-      pad.tower = this.raise(this.wanted(), 0);
-      pad.standing = true;
-    }
-    const tower = pad.tower!;
-    tower.build = { elapsed: 0, toLevel: tower.level + 1 };
+    pad.tower ??= this.raise(kind, 0, 0);
+    pad.standing = true;
+    pad.tower.build = { elapsed: 0, toLevel };
+    pad.tower.invested += cost;
     this.events.push({ type: 'buildStart', pad: index });
   }
 
-  /** The kind furthest below its share, so every defence ends up mixed. */
-  private wanted(): TowerKind {
-    const share = (kind: TowerKind) =>
-      this.pads.filter((p) => p.tower?.kind === kind).length / CONFIG.builder.weights[kind];
-    return TOWER_KINDS.reduce((best, kind) => (share(kind) < share(best) ? kind : best));
+  private raise(kind: TowerKind, level: number, invested: number): Tower {
+    const hp = CONFIG.towers[kind].hp * CONFIG.towerLevels.hp[Math.max(1, level) - 1];
+    return { kind, level, invested, hp, maxHp: hp, cooldown: this.rng() * CONFIG.towers[kind].interval, build: null };
+  }
+
+  private build(dt: number): void {
+    this.pads.forEach((pad, i) => {
+      const { tower } = pad;
+      if (!tower?.build) return;
+      tower.build.elapsed += dt;
+      if (tower.build.elapsed < CONFIG.commander.buildTime) return;
+      const level = tower.build.toLevel;
+      pad.tower = this.raise(tower.kind, level, tower.invested);
+      this.events.push({ type: 'buildDone', pad: i, kind: tower.kind, level });
+    });
   }
 
   // Shooting -----------------------------------------------------------------------------
@@ -163,7 +147,7 @@ export class Defense {
     if (this.guardCooldown > 0 || this.castleHp <= 0) return;
     const { damage, interval, range } = CONFIG.castle.guard;
     const x = this.castle.x + (this.rng() * 2 - 1) * BATTLEMENTS.halfWidth;
-    if (this.shoot(x, BATTLEMENTS.height, this.castle.z, range, damage)) this.guardCooldown = interval;
+    if (this.shoot(x, BATTLEMENTS.height, this.castle.z, range, damage * this.level.guard)) this.guardCooldown = interval;
   }
 
   /** One arrow at the boss if there is one in range (it tanks), else at the front-runner. */
@@ -178,7 +162,8 @@ export class Defense {
       if (rank > best) { best = rank; target = i; }
     }
     if (target === NONE) return false;
-    h.incoming[target] += damage;
+    // Counted as it will land, so nobody is shot at twice for nothing.
+    h.incoming[target] += damage * h.vulnerability(target, 'arrow');
     this.arrows.push({
       fromX: x, fromY: y, fromZ: z, toX: h.x[target], toZ: h.z[target],
       target, gen: h.gen[target], damage, elapsed: 0, flight: CONFIG.towers.archer.flight,
@@ -192,7 +177,7 @@ export class Defense {
     const { range, flight, radius } = CONFIG.towers.mortar;
     const inRange: number[] = [];
     for (let i = 0; i < h.top; i++) {
-      if (h.alive[i] && (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 < range * range) inRange.push(i);
+      if (h.alive[i] && !h.stats(i).flies && (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 < range * range) inRange.push(i);
     }
     if (!inRange.length) return false;
     let target = inRange[0];
@@ -202,7 +187,7 @@ export class Defense {
       const c = h.crowdAt(i);
       if (c > crowd) { crowd = c; target = i; }
     }
-    const lead = h.latch[target] === NONE ? h.speedOf(target, false) * flight : 0;
+    const lead = h.latch[target] === NONE ? h.speedOf(target) * flight : 0;
     const to = lanePoint(Math.min(this.wall - 0.5, h.s[target] + lead), h.lat[target]);
     this.shells.push({ fromX: pad.x, fromZ: pad.z, toX: to.x, toZ: to.z, damage, elapsed: 0, flight, radius });
     return true;
@@ -213,10 +198,10 @@ export class Defense {
     const { range, slowTime } = CONFIG.towers.frost;
     let caught = false;
     for (let i = 0; i < h.top; i++) {
-      if (!h.alive[i] || (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 > range * range) continue;
+      if (!h.alive[i] || h.stats(i).flies || (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 > range * range) continue;
       caught = true;
       h.slow[i] = slowTime;
-      h.hurt(i, damage, 0, 0);
+      h.hurt(i, 'frost', damage, 0, 0);
     }
     if (caught) this.events.push({ type: 'frost', x: pad.x, z: pad.z, radius: range, pad: index });
     return caught;
@@ -232,13 +217,13 @@ export class Defense {
       if (a.elapsed < a.flight) continue;
       this.arrows.splice(n, 1);
       if (!live) continue;
-      h.incoming[a.target] = Math.max(0, h.incoming[a.target] - a.damage);
+      h.incoming[a.target] = Math.max(0, h.incoming[a.target] - a.damage * h.vulnerability(a.target, 'arrow'));
       const dx = a.toX - a.fromX;
       const dz = a.toZ - a.fromZ;
       const d = Math.hypot(dx, dz) + 1e-4;
       // A boss takes too many to count one by one; the view sums those up.
       if (h.kind[a.target] !== BOSS) this.events.push({ type: 'hit', x: a.toX, z: a.toZ, amount: a.damage });
-      h.hurt(a.target, a.damage, (dx / d) * ARROW_KNOCKBACK, (dz / d) * ARROW_KNOCKBACK);
+      h.hurt(a.target, 'arrow', a.damage, (dx / d) * ARROW_KNOCKBACK, (dz / d) * ARROW_KNOCKBACK);
     }
   }
 
@@ -254,14 +239,14 @@ export class Defense {
       // Fixed before the blast, so the halves of a splitter it kills aren't hit by it too.
       const caught: number[] = [];
       for (let i = 0; i < h.top; i++) {
-        if (h.alive[i] && (h.x[i] - shell.toX) ** 2 + (h.z[i] - shell.toZ) ** 2 < shell.radius ** 2) caught.push(i);
+        if (h.alive[i] && !h.stats(i).flies && (h.x[i] - shell.toX) ** 2 + (h.z[i] - shell.toZ) ** 2 < shell.radius ** 2) caught.push(i);
       }
       for (const i of caught) {
         const dx = h.x[i] - shell.toX;
         const dz = h.z[i] - shell.toZ;
         const d = Math.hypot(dx, dz) + 0.1;
-        total += Math.min(shell.damage, h.hp[i]);
-        h.hurt(i, shell.damage, (dx / d) * knockback, (dz / d) * knockback);
+        total += Math.min(shell.damage * h.vulnerability(i, 'shell'), h.hp[i]);
+        h.hurt(i, 'shell', shell.damage, (dx / d) * knockback, (dz / d) * knockback);
       }
       this.events.push({ type: 'explosion', source: 'mortar', x: shell.toX, z: shell.toZ, radius: shell.radius, amount: Math.round(total) });
     }

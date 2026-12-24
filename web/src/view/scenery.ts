@@ -32,6 +32,7 @@ function plant(scene: THREE.Scene, solid: THREE.Material): void {
   const gate = lanePoint(CONFIG.lane.gateAt);
   const road = Array.from({ length: Math.ceil(LANE_LENGTH - ROAD_FROM) }, (_, i) => lanePoint(ROAD_FROM + i));
   const pads = CONFIG.pads.map((p) => lanePoint(p.at, p.side));
+  const groves = CONFIG.groves.map((g) => lanePoint(g.at, g.side));
   const end = lanePoint(LANE_LENGTH);
   const near = (x: number, z: number, points: { x: number; z: number }[], d: number) => points.some((p) => Math.hypot(p.x - x, p.z - z) < d);
   const trees: THREE.Matrix4[] = [];
@@ -41,7 +42,7 @@ function plant(scene: THREE.Scene, solid: THREE.Material): void {
     const z = (rng() - 0.5) * 130;
     const scale = 0.8 + rng() * 0.75;
     const wallDistance = Math.abs((x - gate.x) * gate.tx + (z - gate.z) * gate.tz);
-    if (near(x, z, road, 5) || near(x, z, pads, 2.8) || wallDistance < 1.6) continue;
+    if (near(x, z, road, 5) || near(x, z, pads, 2.8) || near(x, z, groves, 3.6) || wallDistance < 1.6) continue;
     if (Math.abs(x - end.x) < 8 && z < end.z + 3 && z > end.z - 11) continue;
     const m = new THREE.Matrix4().makeRotationY(rng() * 6).scale(new THREE.Vector3(scale, scale, scale)).setPosition(x, 0, z);
     if (rng() < 0.12) rocks.push(m);
