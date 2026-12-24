@@ -1,25 +1,16 @@
-# game-template
+# Siege of the Happy Kingdom – Down with the Crown
 
-A starting point for **mobile games**: the gameplay prototyped on the web, then built as
-**native iOS and Android apps in parallel**, meta game first. Spec-driven with [Spec Kit](https://github.com/github/spec-kit)
+A reverse tower defense for phones: flood a sunny kingdom's road with hundreds of tiny monsters
+and bring its castle down before the clock runs out. It is at `Stage: prototype`: the playable
+game is in [`web/`](web/README.md), and what it is supposed to be is in [`specs/spec.md`](specs/spec.md).
+
+```sh
+cd web && npm install && npm run dev
+```
+
+Built from `game-template`: the gameplay is prototyped on the web, then built as **native iOS and
+Android apps in parallel**, meta game first. Spec-driven with [Spec Kit](https://github.com/github/spec-kit)
 in **single-spec mode**, with work tracked on **Stori**.
-
-## Using this template
-
-1. On GitHub, **Use this template** → create the game's repo. Clone it and open Claude Code.
-2. Run **`/new-game "Game Name" KEY`**. It creates the Stori project (Now / Next / Later), fills
-   the placeholders, seeds a light spec, records the web stack as ADR 0003, and scaffolds `web/`.
-3. **Sketch the gameplay in `web/`** (published at `<name>.nann.app` by push), play it on your
-   phone, and capture ideas on Stori. Keep the spec's Vision, Core Loop and Tuned Numbers
-   honest. Plenty of games end here.
-4. When the gameplay is promising, **put the art direction in `shared/art-direction/`** (example
-   images, palette, shading) and run **`/graduate`**. It harvests the gameplay spec from the
-   prototype, takes the **meta-game decisions** (progression, economy, reasons to come back, what
-   is sold, the session contract), flips `Stage:` to `meta`, takes the apps' one-way doors as ADRs,
-   and files the riskiest first work on Stori.
-5. **The meta game is built first**, natively, around a stand-in session. When it plays end to
-   end, the owner flips `Stage:` to `port` and the gameplay is ported into it.
-6. Every change goes through the loop in [`AGENTS.md`](AGENTS.md) on both platforms at once.
 
 ## How it differs from stock Spec Kit
 

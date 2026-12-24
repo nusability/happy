@@ -8,7 +8,7 @@ Operating rules for agents and humans. Kept short on purpose.
 
 ## What this repo is
 
-**{{GAME_NAME}}**: a mobile game for the **App Store and Google Play**. Stori project:
+**Siege of the Happy Kingdom – Down with the Crown**: a mobile game for the **App Store and Google Play**. Stori project:
 **`{{STORI_KEY}}`**.
 
 | Surface | What it is |

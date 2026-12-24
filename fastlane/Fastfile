@@ -1,5 +1,5 @@
 # Store releases. The lanes live in nusability/nann and are imported at a pinned tag (nann ADR 0003);
-# this file only says what is specific to {{GAME_NAME}}. Guide, lanes and what stays manual:
+# this file only says what is specific to Siege of the Happy Kingdom – Down with the Crown. Guide, lanes and what stays manual:
 # nann docs/releasing-to-the-stores.md
 #
 #   bundle exec fastlane ios build_upload          → TestFlight

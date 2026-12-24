@@ -1,4 +1,4 @@
-# {{GAME_NAME}} Constitution
+# Siege of the Happy Kingdom – Down with the Crown Constitution
 
 The project's durable values. Everything in the repo complies with it: the spec, the code,
 the Stori backlog, `AGENTS.md` and `conventions.md`. If they conflict, this document wins.
