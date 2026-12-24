@@ -71,7 +71,7 @@ export class Theatre {
     this.rift.update(dt, this.decals, this.fx);
     this.auras(match);
     this.units.draw(match.horde, dt, this.time, won, this.decals);
-    if (this.woods.update(match.groves, this.fx)) this.kingdom.shadowsDirty = true;
+    if (this.woods.update(match.groves, this.time, this.fx, this.decals)) this.kingdom.shadowsDirty = true;
     this.kingdom.update(match.defense, match.commander, dt, won, this.decals, this.fx);
     this.fx.update(dt, this.decals);
     this.decals.end();

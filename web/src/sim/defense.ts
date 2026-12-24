@@ -1,7 +1,7 @@
 import { CONFIG, type TowerKind } from '../config.ts';
 import type { Level } from '../levels.ts';
 import type { SimEvent } from './events.ts';
-import { BOSS, NONE, type Horde, type Target } from './horde.ts';
+import { BOSS, NONE, type Horde } from './horde.ts';
 import { LANE_LENGTH, lanePoint } from './lane.ts';
 import type { Rng } from './rng.ts';
 
@@ -18,7 +18,7 @@ export interface Tower {
   build: { elapsed: number; toLevel: number } | null;
 }
 
-export interface Pad extends Target { x: number; z: number; tower: Tower | null }
+export interface Pad { s: number; lat: number; x: number; z: number; tower: Tower | null }
 
 export interface Arrow {
   fromX: number; fromY: number; fromZ: number;
@@ -61,7 +61,7 @@ export class Defense {
       const start = level.towers[i];
       const { x, z } = lanePoint(at, side);
       return {
-        s: at, lat: side, x, z, attackers: 0, standing: !!start, ring: [1.35, 3], lures: 'besiegers',
+        s: at, lat: side, x, z,
         tower: start ? this.raise(start, 1, CONFIG.towers[start].cost) : null,
       };
     });
@@ -85,7 +85,6 @@ export class Defense {
     tower.hp -= amount;
     if (tower.hp > 0) return 0;
     pad.tower = null;
-    pad.standing = false;
     this.events.push({ type: 'towerDown', x: pad.x, z: pad.z });
     return Math.round(tower.invested * CONFIG.gold.towerLoot);
   }
@@ -102,7 +101,6 @@ export class Defense {
   startJob(index: number, kind: TowerKind, toLevel: number, cost: number): void {
     const pad = this.pads[index];
     pad.tower ??= this.raise(kind, 0, 0);
-    pad.standing = true;
     pad.tower.build = { elapsed: 0, toLevel };
     pad.tower.invested += cost;
     this.events.push({ type: 'buildStart', pad: index });
@@ -171,24 +169,17 @@ export class Defense {
     return true;
   }
 
-  /** A shell at the thickest crowd of a few sampled, where it will be when the shell lands. */
+  /** A shell at the front-runner, where it will be when the shell lands. So whoever leads soaks it up. */
   private lob(pad: Pad, damage: number): boolean {
     const h = this.horde;
     const { range, flight, radius } = CONFIG.towers.mortar;
-    const inRange: number[] = [];
+    let target = NONE;
     for (let i = 0; i < h.top; i++) {
-      if (h.alive[i] && !h.stats(i).flies && (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 < range * range) inRange.push(i);
+      if (!h.alive[i] || h.stats(i).flies || (h.x[i] - pad.x) ** 2 + (h.z[i] - pad.z) ** 2 > range * range) continue;
+      if (target === NONE || h.s[i] > h.s[target]) target = i;
     }
-    if (!inRange.length) return false;
-    let target = inRange[0];
-    let crowd = 0;
-    for (let n = 0; n < 8; n++) {
-      const i = inRange[Math.floor(this.rng() * inRange.length)];
-      const c = h.crowdAt(i);
-      if (c > crowd) { crowd = c; target = i; }
-    }
-    const lead = h.latch[target] === NONE ? h.speedOf(target) * flight : 0;
-    const to = lanePoint(Math.min(this.wall - 0.5, h.s[target] + lead), h.lat[target]);
+    if (target === NONE) return false;
+    const to = lanePoint(Math.min(this.wall - 0.5, h.s[target] + h.speedOf(target) * flight), h.lat[target]);
     this.shells.push({ fromX: pad.x, fromZ: pad.z, toX: to.x, toZ: to.z, damage, elapsed: 0, flight, radius });
     return true;
   }

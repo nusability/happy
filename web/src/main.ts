@@ -31,9 +31,9 @@ const theatre = new Theatre(
 );
 
 const hud = new Hud($('hud'), portraits, {
-  play: (kind, target) => {
+  play: (kind) => {
     if (!match.roster.owns(kind) && !match.buy(kind)) return;
-    match.send(kind, target?.goal);
+    match.send(kind);
   },
   playBoss: () => {
     if (match.roster.bossTier === 0) match.buyBossTier();

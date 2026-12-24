@@ -18,7 +18,7 @@ npm run build     # one self-contained dist/index.html
 npm run balance   # bots play whole matches headless: win rate, match length, crowd size
 ```
 
-`npm run balance 8 5` plays level 5 eight times per bot. Add `#level-5` to the address to open on a level.
+`npm run balance 8 5` plays level 5 eight times per bot. It also prints what share of each batch gets past each tower. Add `#level-5` to the address to open on a level.
 
 Keys: `1`–`6` cards · `B` boss · `U` buy or upgrade boss · `R` restart.
 

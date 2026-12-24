@@ -1,15 +1,15 @@
 import { CONFIG, type CardKind, type Tech } from '../config.ts';
 import { LEVELS, type Level } from '../levels.ts';
 import type { SimEvent } from '../sim/events.ts';
-import type { FieldTarget, Match } from '../sim/match.ts';
+import type { Match } from '../sim/match.ts';
 import type { Portraits } from '../view/portraits.ts';
 import type { Insets } from '../view/stage.ts';
-import { FieldCards, type Locate } from './fieldCards.ts';
+import { Badges, type Locate } from './badges.ts';
 import { coin, press, Watcher } from './dom.ts';
 
 export interface HudActions {
-  /** Sends the class, up the road or at a target; buys it first if it isn't owned yet. */
-  play(kind: CardKind, target?: FieldTarget): void;
+  /** Sends the class up the road; buys it first if it isn't owned yet. */
+  play(kind: CardKind): void;
   playBoss(): void;
   buyBossTier(): void;
   restart(): void;
@@ -60,7 +60,7 @@ export class Hud {
   private readonly root: HTMLElement;
   private readonly portraits: Portraits;
   private readonly actions: HudActions;
-  private readonly field: FieldCards;
+  private readonly badges: Badges;
   private readonly watch = new Watcher();
   private match!: Match;
   private bannerTimer = 0;
@@ -71,7 +71,7 @@ export class Hud {
     this.portraits = portraits;
     this.actions = actions;
     root.innerHTML = TEMPLATE;
-    this.field = new FieldCards(this.el('field'), portraits, actions.play, locate);
+    this.badges = new Badges(this.el('field'), portraits, actions.play, locate);
     press(this.el('restart'), actions.restart);
     press(this.el('next'), () => actions.chooseLevel(LEVELS.indexOf(this.match.level) + 1));
     for (const nav of root.querySelectorAll('[data-levels]')) {
@@ -111,7 +111,7 @@ export class Hud {
     clearTimeout(this.resultTimer);
     clearTimeout(this.bannerTimer);
     this.watch.clear();
-    this.field.clear();
+    this.badges.clear();
     this.el('result').hidden = true;
     this.el('banner').className = 'banner';
     this.layDeck(match);
@@ -125,7 +125,7 @@ export class Hud {
     this.el('kingdom').hidden = !commander.active;
     // Makes room for the kingdom's panel, which hangs over its corner.
     this.el('intro').classList.toggle('beside', commander.active);
-    this.el('purse').hidden = !level.shop.length && !level.boss;
+    this.el('purse').hidden = !match.roster.sells;
     this.el('techs').innerHTML = commander.tree.map((t) => `<img src="${this.portraits[TECH_ART[t]]}" alt="${CONFIG.commander.techs[t].name}" data-tech="${t}">`).join('');
   }
 
@@ -147,7 +147,7 @@ export class Hud {
     this.updateTip();
     this.updateKingdom();
     this.updateDeck();
-    this.field.update(match);
+    this.badges.update(match);
   }
 
   private updateTip(): void {
@@ -253,12 +253,11 @@ export class Hud {
   /** The most useful thing the player didn't do. */
   private advice(level: Level): string {
     const { feats } = this.match;
-    if (!feats.has('fieldSend')) return 'Try the cards beside the towers: each shows what beats it.';
-    if (level.groves.length && !feats.has('forage')) return 'The golden woods are full of money.';
+    if (level.boss && !feats.has('boss')) return 'Only the boss can smash towers.';
     if (level.shop.length && !feats.has('buy')) return 'Your gold buys new monsters.';
     if (level.gateHp && !feats.has('gateDown')) return 'Sappers make short work of a gate.';
     if (level.shop.includes('jelly')) return 'Splitters do the most damage to a castle.';
-    return 'Never let a card sit ready: send the next batch.';
+    return 'The badge by each tower shows who gets past it best.';
   }
 
   private el<T extends HTMLElement = HTMLElement>(name: string): T {

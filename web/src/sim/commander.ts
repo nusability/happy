@@ -2,7 +2,6 @@ import { CONFIG, type CardKind, type Tech, type TowerKind } from '../config.ts';
 import type { Level } from '../levels.ts';
 import type { Defense } from './defense.ts';
 import type { SimEvent } from './events.ts';
-import type { Target } from './horde.ts';
 import { LANE_LENGTH, lanePoint } from './lane.ts';
 import type { Rng } from './rng.ts';
 
@@ -11,7 +10,7 @@ export type Plan =
   | { type: 'research'; tech: Tech; cost: number };
 type TowerPlan = Extract<Plan, { type: 'tower' }>;
 
-export interface Wagon extends Target { hp: number; x: number; z: number; tx: number; tz: number; job: TowerPlan | null }
+export interface Wagon { s: number; lat: number; standing: boolean; hp: number; x: number; z: number; tx: number; tz: number; job: TowerPlan | null }
 
 const WAGONS = 3;
 const ROADSIDE = 3.7;
@@ -48,8 +47,7 @@ export class Commander {
     this.rng = rng;
     this.events = events;
     this.wagons = Array.from({ length: WAGONS }, () => ({
-      s: 0, lat: 0, standing: false, attackers: 0, ring: [0.8, 1.8], lures: 'robbers',
-      hp: 0, x: 0, z: 0, tx: 0, tz: 0, job: null,
+      s: 0, lat: 0, standing: false, hp: 0, x: 0, z: 0, tx: 0, tz: 0, job: null,
     }));
   }
 

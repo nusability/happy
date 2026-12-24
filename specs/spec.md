@@ -40,8 +40,8 @@ A reverse tower defense. You are the bad guys: a sunny, smug little kingdom buil
 its only road, and you flood that road with hundreds of tiny monsters until the castle falls. It
 should feel like a tide you can't stop pouring, and like outwitting someone: the kingdom earns,
 plans and spends in plain sight, and every tap is an answer to what it is doing. The eyes belong
-on the battlefield, not on the controls. It is played with taps alone; it is not an RTS, and
-units are never steered.
+on the battlefield, not on the controls. It is tower defense, not an RTS or a MOBA: whatever comes
+out of the rift marches up the road by itself, and the game is in what to send, in which order, when.
 
 **Elevator pitch**: Tap a card, summon a hundred monsters, and drown a happy kingdom in them
 before the clock runs out.
@@ -51,35 +51,41 @@ play it, in single matches of a minute and a half to two and a half.
 
 ## Core Game Loop
 
-1. **Read the field.** Up to two towers at the front, the nearest golden woods, a rolling gold
-   wagon and the gate (then the castle) each carry a small card showing the class they fear most.
-2. **Tap.** A field card sends that whole batch at that target. The same class's card at the
-   bottom pours it up the road instead, where it takes on what it passes. Both share one recharge.
-3. **Earn gold**: goblins forage the golden woods (slow and safe, and each grove runs out), a
-   destroyed tower spills half of what was invested in it, a robbed wagon all it carries.
-4. **Buy** more classes, the boss and its tiers. Purchases last for the match; batches cost nothing.
-   A card for a class you don't own shows its price, and one tap buys and sends it.
-5. Break the gate, then the castle, before the clock runs out.
+1. **Read the field.** Every tower, gold wagon and the next wall (gate, then castle) has a small round
+   badge at its foot: the face of the class that handles it best. It is a hint, never an order.
+2. **Spend a charge.** The rift stores three and refills them one by one; the gems on it show how many
+   are left. Any batch costs one, whatever the class. A tap on a card pours that batch out; tapping a
+   badge or its tower does the same.
+3. **They march.** Everybody follows the road to the gate, then the castle, and attacks only that.
+   Towers are something to get past. Arrows and shells go for whoever is in front, so sturdy ones in
+   the lead cover the rest.
+4. **Earn gold** for every unit that gets past a tower, from wagons robbed in passing, from towers the
+   boss smashes (half of what was invested), and as a slow trickle from the golden woods, which a few
+   goblins pick by themselves until they are bare.
+5. **Buy** more classes, the boss and its tiers. Purchases last for the match. One tap on a card buys
+   and sends.
+6. Break the gate, then the castle, before the clock runs out.
 
-**Who beats what**
+**Who is good at what**
 
-| Class | Beats | Because | |
+| Class | Good at | Because | |
 |---|---|---|---|
-| Goblins | Archers, woods | Too many for one arrow at a time; mortars flatten them | Start |
-| Brutes | Mortars | Shells barely hurt them; arrows and frost do | Start |
-| Thieves | Gold wagons, and the castle's purse | Nobody else stops for a wagon | 80 |
-| Sappers | Gate | Stop for nothing, blow up on the wall | 90 |
-| Bats | Frost towers | Fly over the wall, out of reach of frost and shells; arrows hurt | 110 |
-| Splitters | Castle | Break in two when killed | 130 |
-| Boss | Towers it passes | Draws the archers' fire, hardens and hurries those near it | 160, then tiers |
+| Goblins | Getting past archers | Too many for one arrow at a time; mortars flatten them | Start |
+| Brutes | Getting past mortars | Shells barely hurt them; arrows and frost do | Start |
+| Thieves | Gold wagons, and the castle's purse | Grab gold as they pass | 80 |
+| Sappers | The gate | Blow up on the wall | 90 |
+| Bats | Getting past frost towers | Fly over the wall, out of reach of frost and shells; arrows hurt | 110 |
+| Splitters | The castle | Hit it hardest, and break in two when killed | 130 |
+| Boss | Smashing towers it walks past | The only one who can. Draws arrows, hardens and hurries those near it | 160, then tiers |
 
 **The kingdom** has the same gold. It taxes, settles on one plan at a time and saves for it in the
 open: its purse, its plan, what it has learned, and the pad it means to build on are all on screen.
 Paid-for towers and upgrades roll out by wagon, and can be robbed on the way. It learns mortars,
 frost and level 3 towers by research, and leans towards what counters the classes it has been facing.
 
-**Levels**: 1 field cards · 2 mortars and brutes · 3 woods, gold and buying · 4 the kingdom's
-economy, wagons and the gate · 5 everything. 1 to 4 are cut-down versions of 5 with tips.
+**Levels**: 1 pouring in · 2 badges, mortars and brutes in the lead · 3 gold and buying · 4 the
+kingdom's economy, wagons and the gate · 5 everything, and the boss. 1 to 4 are cut-down versions of
+5 with tips.
 
 **Win / lose / end**: the castle falls, or the clock does. The clock starts with the first batch.
 Restart is instant, and every level is open from the start.
@@ -90,15 +96,16 @@ All tunables live in `web/src/config.ts` and `web/src/levels.ts`. These carry th
 
 | Name | Value | What it controls |
 |---|---|---|
-| Choices must matter | In level 5, bots that answer targets win every match, slow ones about 3 in 4, random tappers about 1 in 4, and those who only mash the bottom cards never | The test every change to the numbers has to pass (`npm run balance`) |
-| Level 5 length | 150 s | Room to forage, buy and break through; a good run ends around 2:00 |
-| Batch sizes | 100 goblins · 35 brutes · 45 sappers · 50 splitters · 40 bats · 30 thieves | How big one tap feels |
-| Recharge | 7 to 10 s per class, boss 26 s | Owning more classes is what speeds you up |
-| Passers-by per tower | 7 | How little an untargeted batch achieves |
-| Tower loot | half of the gold invested | Killing early is easy, killing late pays |
-| Grove | 60 gold | Three groves cover the first two purchases |
+| Choices must matter | In level 5, bots that follow the badges win about 9 in 10, sloppy ones half, random tappers a third, and one class plus the boss a quarter | The test every change to the numbers has to pass (`npm run balance`) |
+| Towers must differ | Each tower's counter gets past it best among what walks: a lone level 1 archer lets 67% of goblins through and 23% of brutes, a mortar 1% and 100% | What makes a badge true (same tool) |
+| Charges | 3 stored, one every 3.6 s, shared by all classes | Why sending one class means not sending another |
+| Level 5 length | 150 s | Room to earn, buy and break through; a good run ends around 2:00 |
+| Batch sizes | 100 goblins · 35 brutes · 45 sappers · 40 splitters · 40 bats · 30 thieves | How big one tap feels |
+| Getting past a tower | 8 gold for a whole batch | Pays for a well-chosen batch even if it dies later |
+| Tower loot | half of the gold invested | What sending the boss pays |
+| Golden woods | 60 gold a grove, 0.45 gold/s each | A trickle, so nobody is ever stuck |
 | Kingdom taxes (level 5) | 10 gold/s, +0.05 each second | One archer tower about every 10 s at first |
-| Boss tiers | 160, then 130, 180, 240 gold | What late gold is for |
+| Boss | every 30 s; 160, then 180, 240, 300 gold | What late gold is for |
 
 ## Art Direction
 

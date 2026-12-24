@@ -1,11 +1,13 @@
 /**
- * Plays every level headless with bots that play well, badly and not at all.
- * `npm run balance [matches] [level]`. What must hold: `counters` wins, `random` and `masher` lose the last level.
+ * Shows how much of each batch gets past each tower, then plays every level headless with bots that
+ * play well, badly and not at all. `npm run balance [matches] [level]`. What must hold: every tower's
+ * counter gets past it best, and in the last level `counters` wins while `random` and `one class` lose.
  */
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { CONFIG, type CardKind } from '../src/config.ts';
+import { CONFIG, type CardKind, type TowerKind } from '../src/config.ts';
 import { LEVELS } from '../src/levels.ts';
-import { Match, type FieldTarget } from '../src/sim/match.ts';
+import { KINDS } from '../src/sim/horde.ts';
+import { Match } from '../src/sim/match.ts';
 
 const MATCHES = Number(process.argv[2] ?? 8);
 const ONLY = process.argv[3] ? Number(process.argv[3]) - 1 : null;
@@ -13,25 +15,31 @@ const WORKERS = 4;
 
 type Bot = (m: Match, pick: (n: number) => number) => void;
 
-const BUY_ORDER: CardKind[] = ['thief', 'imp', 'jelly', 'bat'];
-
-/** Forages early, answers what is in front of it, buys as it goes. */
+/** The class each hint on the field asks for, and how loudly. The wall counts for more: it has to fall. */
+function votes(m: Match): Map<CardKind, number> {
+  const loud = { wagon: 2, gate: 2, castle: 2, archer: 1, mortar: 1, frost: 1 };
+  const sum = new Map<CardKind, number>();
+  for (const h of m.hints()) sum.set(h.card, (sum.get(h.card) ?? 0) + loud[h.kind]);
+  return sum;
+}
+/** Sends what the badges ask for, in proportion, and buys what they ask for most. */
 const counters: Bot = (m) => {
-  const targets = m.fieldTargets();
-  const want = BUY_ORDER.find((k) => m.roster.has(k) && !m.roster.owns(k));
-  if (want) m.buy(want);
-  else if (m.roster.bossTier < 2) m.buyBossTier();
-  if (m.sendBoss()) return;
-  const rank = (t: FieldTarget) => ['wagon', 'archer', 'mortar', 'frost', 'grove', 'gate', 'castle'].indexOf(t.kind);
-  const early = m.elapsed < 20;
-  const next = targets.filter((t) => m.roster.ready(t.card)).sort((a, b) => (early && a.kind === 'grove' ? -1 : early && b.kind === 'grove' ? 1 : rank(a) - rank(b)))[0];
-  if (next) m.send(next.card, next.goal);
-  else {
-    // Nothing on the field wants what is left, so it goes up the road.
-    const spare = m.roster.cards.find((k) => m.roster.ready(k) && !targets.some((t) => t.card === k));
-    if (spare && spare !== 'thief') m.send(spare);
-  }
+  const asked = votes(m);
+  const rank = (k: CardKind) => asked.get(k) ?? 0;
+  const want = m.roster.cards.filter((k) => !m.roster.owns(k)).sort((a, b) => rank(b) - rank(a))[0];
+  if (want && (rank(want) > 0 || m.roster.bossTier > 1)) m.buy(want);
+  else m.buyBossTier();
+  m.sendBoss();
+  let sent = credit.get(m);
+  if (!sent) credit.set(m, sent = new Map());
+  const able = m.roster.cards.filter((k) => m.roster.ready(k));
+  if (!able.length) return;
+  for (const k of able) sent.set(k, (sent.get(k) ?? 0) + rank(k));
+  const next = able.sort((a, b) => sent.get(b)! - sent.get(a)!)[0];
+  sent.set(next, sent.get(next)! - able.reduce((n, k) => n + rank(k), 0));
+  m.send(next);
 };
+const credit = new WeakMap<Match, Map<CardKind, number>>();
 /** Taps any one thing that can be tapped. */
 const random: Bot = (m, pick) => {
   const taps: (() => void)[] = [];
@@ -41,20 +49,45 @@ const random: Bot = (m, pick) => {
   }
   if (m.roster.ready('boss')) taps.push(() => m.sendBoss());
   if (m.roster.sellsBoss && m.roster.bossPrice !== null && m.roster.gold >= m.roster.bossPrice) taps.push(() => m.buyBossTier());
-  for (const t of m.fieldTargets()) if (m.roster.ready(t.card)) taps.push(() => m.send(t.card, t.goal));
   if (taps.length) taps[pick(taps.length)]();
 };
-/** Hits every ready card at the bottom and never looks at the field. */
-const masher: Bot = (m) => {
-  for (const k of m.roster.cards) if (!m.send(k)) m.buy(k);
+/** Reads the badges two times out of three. */
+const sloppy: Bot = (m, pick) => (pick(3) ? counters : random)(m, pick);
+/** Found one card and sticks with it. */
+const oneClass: Bot = (m) => {
+  m.send(m.roster.cards[0]);
   if (!m.sendBoss()) m.buyBossTier();
 };
 const BOTS: { name: string; act: Bot; every: number }[] = [
   { name: 'counters', act: counters, every: 1.2 },
-  { name: 'counters, slow', act: counters, every: 2.5 },
+  { name: 'sloppy', act: sloppy, every: 1.5 },
   { name: 'random', act: random, every: 1.5 },
-  { name: 'masher', act: masher, every: 0.3 },
+  { name: 'one class', act: oneClass, every: 0.3 },
 ];
+
+/** Percentage of a lone batch that gets past one lone tower. */
+function passage(kind: CardKind, tower: TowerKind, level: number): number {
+  const at = 1;
+  const m = new Match({ ...LEVELS[0], owned: [kind], towers: { [at]: tower }, guard: 0, castleHp: 1e9 }, 1);
+  const pad = m.defense.pads[at];
+  pad.tower!.level = level;
+  m.send(kind);
+  let past = 0;
+  const seen = new Set<string>();
+  while (!m.over && m.elapsed < 30) {
+    m.step();
+    m.events.length = 0;
+    for (let i = 0; i < m.horde.top; i++) {
+      const id = `${i}.${m.horde.gen[i]}`;
+      if (!m.horde.alive[i] || m.horde.s[i] < pad.s + CLEAR || seen.has(id)) continue;
+      seen.add(id);
+      past += KINDS[m.horde.kind[i]] === 'jellyling' ? 0.5 : 1;
+    }
+  }
+  return Math.round((past / CONFIG.cards[kind].count) * 100);
+}
+/** Beyond the reach of every tower. */
+const CLEAR = 14;
 
 function play(level: number, bot: (typeof BOTS)[number], seed: number) {
   const m = new Match(LEVELS[level], seed);
@@ -120,6 +153,8 @@ if (isMainThread) {
       .on('error', reject)
       .on('exit', () => resolve());
   })));
+  const kinds = Object.keys(CONFIG.cards) as CardKind[];
+  console.table(Object.fromEntries((Object.keys(CONFIG.towers) as TowerKind[]).flatMap((tower) => [1, 2, 3].map((level) => [`% past ${tower} ${level}`, Object.fromEntries(kinds.map((k) => [k, passage(k, tower, level)]))]))));
   console.table(rows);
 } else {
   jobs.forEach(({ level, bot }, n) => { if (n % WORKERS === workerData) parentPort!.postMessage({ n, result: row(level, bot) }); });

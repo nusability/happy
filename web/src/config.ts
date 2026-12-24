@@ -8,15 +8,15 @@
 export type CardKind = 'goblin' | 'brute' | 'imp' | 'jelly' | 'bat' | 'thief';
 export type UnitKind = CardKind | 'jellyling' | 'boss';
 export type TowerKind = 'archer' | 'mortar' | 'frost';
-/** Anything a batch can be sent at. */
-export type TargetKind = TowerKind | 'gate' | 'castle' | 'wagon' | 'grove';
+/** Anything on the road that one class handles best. */
+export type TargetKind = TowerKind | 'gate' | 'castle' | 'wagon';
 export type Weapon = 'arrow' | 'shell' | 'frost';
 export type Tech = 'gunpowder' | 'frostcraft' | 'masonry';
 
 export interface UnitStats {
   hp: number;
   speed: number;
-  /** Damage per second against whatever structure it is hitting. */
+  /** Damage per second against the gate or the castle. */
   dps: number;
   /** Body radius for crowd separation. */
   radius: number;
@@ -24,14 +24,12 @@ export interface UnitStats {
   scale: number;
   /** 0 = immovable, 1 = flies away. */
   knockback: number;
-  /** Stops to tear down towers beside the lane. Those that don't run straight for the walls. */
-  attacksTowers: boolean;
   /** Dies on contact with a gate or the castle, dealing this much to it. */
   detonate?: { damage: number };
   /** Flies over the wall, out of reach of shells and frost. */
   flies?: boolean;
-  /** Goes for passing gold wagons, and empties the castle's purse at this much gold per second. */
-  robs?: number;
+  /** Damage per second to a gold wagon it passes, and gold per second out of the castle's purse. */
+  robs?: { wagon: number; purse: number };
   /** What it breaks into when killed. */
   split?: { into: UnitKind; count: number };
 }
@@ -45,97 +43,99 @@ export const CONFIG = {
   },
 
   units: {
-    goblin: { hp: 16, speed: 4.9, dps: 5, radius: 0.24, scale: 0.8, knockback: 1, attacksTowers: true },
-    brute: { hp: 200, speed: 2.8, dps: 16, radius: 0.43, scale: 1.15, knockback: 0.25, attacksTowers: true },
-    imp: { hp: 26, speed: 6.2, dps: 0, radius: 0.25, scale: 0.85, knockback: 0.9, attacksTowers: false, detonate: { damage: 70 } },
-    jelly: { hp: 52, speed: 3.7, dps: 7, radius: 0.34, scale: 1, knockback: 0.7, attacksTowers: true, split: { into: 'jellyling', count: 2 } },
-    jellyling: { hp: 24, speed: 4.1, dps: 5, radius: 0.23, scale: 0.62, knockback: 1, attacksTowers: true },
-    bat: { hp: 60, speed: 5.4, dps: 11, radius: 0.3, scale: 0.95, knockback: 0.6, attacksTowers: true, flies: true },
-    thief: { hp: 34, speed: 6.4, dps: 6, radius: 0.24, scale: 0.85, knockback: 0.9, attacksTowers: false, robs: 0.35 },
-    boss: { hp: 5200, speed: 2.5, dps: 0, radius: 1.3, scale: 2.7, knockback: 0, attacksTowers: false },
+    goblin: { hp: 16, speed: 4.9, dps: 5, radius: 0.24, scale: 0.8, knockback: 1 },
+    brute: { hp: 200, speed: 2.8, dps: 16, radius: 0.43, scale: 1.15, knockback: 0.25 },
+    imp: { hp: 26, speed: 6.2, dps: 0, radius: 0.25, scale: 0.85, knockback: 0.9, detonate: { damage: 70 } },
+    jelly: { hp: 52, speed: 2.8, dps: 7, radius: 0.34, scale: 1, knockback: 0.7, split: { into: 'jellyling', count: 2 } },
+    jellyling: { hp: 24, speed: 3.4, dps: 5, radius: 0.23, scale: 0.62, knockback: 1 },
+    bat: { hp: 60, speed: 5.4, dps: 11, radius: 0.3, scale: 0.95, knockback: 0.6, flies: true },
+    thief: { hp: 34, speed: 6.4, dps: 6, radius: 0.24, scale: 0.85, knockback: 0.9, robs: { wagon: 110, purse: 0.35 } },
+    boss: { hp: 3800, speed: 2.5, dps: 0, radius: 1.3, scale: 2.7, knockback: 0 },
   } satisfies Record<UnitKind, UnitStats> as Record<UnitKind, UnitStats>,
 
-  /** Which class each target is weak to. Its field card sends exactly this one. */
+  /** Who gets past each tower best, and who does the most to the rest. The badge beside it shows this one. */
   counters: {
-    archer: 'goblin', mortar: 'brute', frost: 'bat', gate: 'imp', castle: 'jelly', wagon: 'thief', grove: 'goblin',
+    archer: 'goblin', mortar: 'brute', frost: 'bat', gate: 'imp', castle: 'jelly', wagon: 'thief',
   } satisfies Record<TargetKind, CardKind> as Record<TargetKind, CardKind>,
 
   /** What makes those counters true. Damage a class takes from a weapon, 1 where not listed. */
   taken: {
-    goblin: { frost: 1.5 },
-    brute: { arrow: 2.2, shell: 0.12, frost: 3 },
+    goblin: { frost: 0.8 },
+    brute: { arrow: 3, shell: 0.12, frost: 3 },
     imp: { frost: 1.2 },
-    jelly: { arrow: 0.8, frost: 1.6 },
-    jellyling: { arrow: 0.8, frost: 1.6 },
+    jelly: { arrow: 1.8, frost: 1.6 },
+    jellyling: { arrow: 1.8, frost: 1.6 },
     bat: { arrow: 1.8 },
     thief: {},
     boss: { shell: 0.8 },
   } satisfies Record<UnitKind, Partial<Record<Weapon, number>>> as Record<UnitKind, Partial<Record<Weapon, number>>>,
-  /** And the damage it deals to a structure, 1 where not listed. */
+  /** And the damage it deals to a wall, 1 where not listed. */
   dealt: {
-    goblin: { archer: 1.6, mortar: 0.4, frost: 0.4, gate: 0.25, castle: 0.25 },
-    brute: { archer: 0.4, mortar: 2, frost: 0.4, gate: 0.4, castle: 0.3 },
+    goblin: { gate: 0.15, castle: 0.15 },
+    brute: { gate: 0.4, castle: 0.3 },
     imp: { gate: 2.2, castle: 0.6 },
-    jelly: { archer: 0.5, mortar: 0.4, frost: 0.4, gate: 0.3, castle: 2.8 },
-    jellyling: { archer: 0.5, mortar: 0.4, frost: 0.4, gate: 0.3, castle: 2.8 },
-    bat: { archer: 0.4, mortar: 0.8, frost: 2.4, castle: 0.3 },
-    thief: { castle: 0.3, gate: 0.3 },
+    jelly: { gate: 0.3, castle: 2.8 },
+    jellyling: { gate: 0.3, castle: 2.8 },
+    bat: { castle: 0.3 },
+    thief: { gate: 0.3, castle: 0.3 },
     boss: {},
-  } satisfies Record<UnitKind, Partial<Record<TargetKind, number>>> as Record<UnitKind, Partial<Record<TargetKind, number>>>,
+  } satisfies Record<UnitKind, Partial<Record<'gate' | 'castle', number>>> as Record<UnitKind, Partial<Record<'gate' | 'castle', number>>>,
 
   /** Hard ceiling on living units. A batch that would pass it is clipped. */
   maxUnits: 1600,
 
-  /** `recharge` is per class, shared by its card at the bottom and its cards on the field. */
+  /** What the rift can summon. Every batch costs one charge, whatever the class: that is the choice. */
+  rift: { charges: 3, refill: 3.6 },
+
   cards: {
-    goblin: { name: 'Goblins', count: 100, recharge: 7, price: 60 },
-    brute: { name: 'Brutes', count: 35, recharge: 9, price: 80 },
-    imp: { name: 'Sappers', count: 45, recharge: 10, price: 90 },
-    jelly: { name: 'Splitters', count: 50, recharge: 9, price: 130 },
-    bat: { name: 'Bats', count: 40, recharge: 10, price: 110 },
-    thief: { name: 'Thieves', count: 30, recharge: 9, price: 80 },
-  } satisfies Record<CardKind, { name: string; count: number; recharge: number; price: number }>,
+    goblin: { name: 'Goblins', count: 100, price: 60 },
+    brute: { name: 'Brutes', count: 35, price: 80 },
+    imp: { name: 'Sappers', count: 45, price: 90 },
+    jelly: { name: 'Splitters', count: 40, price: 130 },
+    bat: { name: 'Bats', count: 40, price: 110 },
+    thief: { name: 'Thieves', count: 30, price: 80 },
+  } satisfies Record<CardKind, { name: string; count: number; price: number }>,
 
   boss: {
-    recharge: 26,
+    recharge: 30,
     /** Tier 1 buys the boss, the rest upgrade every boss sent from then on. */
-    priceByTier: [160, 130, 180, 240],
+    priceByTier: [160, 180, 240, 300],
     hpByTier: [1, 1.6, 2.4, 3.5],
     speedByTier: [1, 1.1, 1.2, 1.35],
     scaleByTier: [1, 1.22, 1.45, 1.75],
-    slam: { interval: 1.5, reach: 4.2, damageByTier: [700, 1100, 1600, 2300] },
+    slam: { interval: 1.1, reach: 4.2, damageByTier: [400, 500, 600, 700] },
     /** Horde units this close to a boss move faster and take less damage. */
     aura: { radius: 5.5, speed: 1.35, damageTaken: 0.6 },
   },
 
   /** One gold for both sides. The horde only spends it on lasting things: classes and boss tiers. */
   gold: {
-    /** Share of everything invested in a tower that falls out when it is torn down. */
+    /** For a whole batch getting past one tower. Each survivor brings its share. */
+    batchPast: 8,
+    /** Share of everything invested in a tower that falls out when the boss smashes it. */
     towerLoot: 0.5,
-    /** A grove's worth, and how fast each forager picks. */
+    /** A grove's worth, and how much its foragers pick per second. */
     grove: 60,
-    foragePerUnit: 0.055,
+    foragePerSecond: 0.45,
   },
 
   castle: {
     /** Archers on the battlements. */
-    guard: { damage: 24, interval: 0.05, range: 10 },
+    guard: { damage: 12, interval: 0.05, range: 10 },
   },
 
   towers: {
-    archer: { cost: 100, hp: 4200, range: 9, damage: 24, interval: 0.13, flight: 0.22 },
-    mortar: { cost: 140, hp: 5000, range: 13, damage: 95, interval: 2.2, flight: 1.15, radius: 2.7, knockback: 9 },
-    frost: { cost: 130, hp: 4600, range: 5.8, damage: 15, interval: 2.4, slow: 0.45, slowTime: 1.7 },
+    archer: { cost: 100, hp: 600, range: 9, damage: 44, interval: 0.2, flight: 0.22 },
+    mortar: { cost: 140, hp: 750, range: 13, damage: 95, interval: 1.6, flight: 1.05, radius: 3.1, knockback: 9 },
+    frost: { cost: 130, hp: 700, range: 5.4, damage: 14, interval: 1.2, slow: 0.65, slowTime: 1.1 },
   },
   towerLevels: {
     /** Indexed by level - 1. The price is a share of the tower's cost. */
     price: [1, 0.8, 1.2],
-    hp: [1, 1.5, 2.2],
+    hp: [1, 1.7, 2.6],
     damage: [1, 1.5, 2.1],
     interval: [1, 0.82, 0.68],
   },
-  /** How many passers-by stop at one tower. A batch sent at it comes whole. */
-  maxPassersPerTower: 7,
 
   /** The enemy commander: it saves for one thing at a time, in the open, and reacts to what you send. */
   commander: {

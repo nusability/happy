@@ -1,4 +1,5 @@
 import { CONFIG, type TowerKind } from '../config.ts';
+import { lanePoint } from '../sim/lane.ts';
 import type { Match } from '../sim/match.ts';
 import { BOSS } from '../sim/horde.ts';
 import { Kingdom, progress } from './kingdom.ts';
@@ -91,6 +92,7 @@ export class Overlay {
         if (tower.hp < tower.maxHp) this.bar(p.x, p.y, 40 * unit, 6 * unit, tower.hp / tower.maxHp, '#38b6ff');
       }
     }
+    this.charges(match, unit);
     this.plans(match, unit);
     if (d.gateHp > 0 && d.gateHp < match.level.gateHp) {
       const p = this.stage.project(this.kingdom.gateAt.x, 4, this.kingdom.gateAt.z);
@@ -126,6 +128,20 @@ export class Overlay {
     this.number(this.tally.castle - d.castleHp, this.kingdom.castleAt.x + spread(), 3.5, this.kingdom.castleAt.z, 25, '#ffd21f');
     this.number(this.tally.gate - d.gateHp, this.kingdom.gateAt.x + spread() / 2, 2.5, this.kingdom.gateAt.z, 22, '#ffd21f');
     this.tally = { in: TALLY_INTERVAL, castle: d.castleHp, gate: d.gateHp };
+  }
+
+  /** What the rift has in store, on the rift itself: a gem for each batch, the next one filling up. */
+  private charges({ roster, over }: Match, unit: number): void {
+    if (over) return;
+    const { at, radius } = CONFIG.lane.rift;
+    const { x, z } = lanePoint(at);
+    const p = this.stage.project(x, 0, z);
+    const below = this.stage.project(x, 0, z + radius).y - p.y;
+    for (let i = 0; i < CONFIG.rift.charges; i++) {
+      const cx = p.x + (i - (CONFIG.rift.charges - 1) / 2) * 24 * unit;
+      const share = Math.max(0, Math.min(1, roster.charges - i));
+      this.dial(cx, p.y + below + 16 * unit, 8 * unit, share, '#ff4fd8', share === 1 ? '#ff4fd8' : '#4a2d68');
+    }
   }
 
   /** Where the kingdom means to build next: the tower it wants, ringed by how much of it is saved. */
@@ -206,11 +222,11 @@ export class Overlay {
     ctx.restore();
   }
 
-  private dial(x: number, y: number, r: number, value: number, color: string): void {
+  private dial(x: number, y: number, r: number, value: number, color: string, face = '#ffffff'): void {
     const { ctx } = this;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = face;
     ctx.fill();
     ctx.lineWidth = r * 0.42;
     ctx.strokeStyle = '#1b1230';
