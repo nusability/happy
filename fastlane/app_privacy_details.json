@@ -1,0 +1,12 @@
+[
+  {
+    "category": "DEVICE_ID",
+    "purposes": ["ANALYTICS"],
+    "data_protections": ["DATA_NOT_LINKED_TO_YOU", "NOT_USED_FOR_TRACKING"]
+  },
+  {
+    "category": "PRODUCT_INTERACTION",
+    "purposes": ["ANALYTICS"],
+    "data_protections": ["DATA_NOT_LINKED_TO_YOU", "NOT_USED_FOR_TRACKING"]
+  }
+]

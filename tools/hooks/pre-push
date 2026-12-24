@@ -1,0 +1,69 @@
+#!/bin/bash
+# The gate every push to main passes (AGENTS.md, Verification). It runs the checks on this
+# machine and refuses the push if any is red. It is never skipped: `--no-verify` bypasses a
+# blocking gate.
+#
+#   both platforms   a commit that changes one platform's app code and not the other's says so
+#                    (constitution 9): `Platform-Behind: {{STORI_KEY}}-n` or `Platform-Only: why`
+#   500 lines        no app source file over 500 lines (conventions.md, Technical)
+#   secret scan      gitleaks over the pushed commits
+#
+# /graduate adds the cores' test suites and the data generator's --check below, once they exist.
+#
+# Installed once per clone: git config core.hooksPath tools/hooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+zero=0000000000000000000000000000000000000000
+
+ranges=()
+while read -r _local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue                      # deleting a ref tests nothing
+    [ "$remote_ref" = "refs/heads/main" ] || continue          # only main is the gate
+    if [ "$remote_sha" = "$zero" ]; then ranges+=("$local_sha"); else ranges+=("$remote_sha..$local_sha"); fi
+done
+[ ${#ranges[@]} -eq 0 ] && exit 0
+step() { echo "pre-push: $1"; }
+
+# App code: the iOS app and its core (`Sources/` under ios/), the Android app and its core
+# (`src/main/` of a module under android/). Tests, data and the spec don't count.
+step "both platforms"
+lonely=()
+for r in "${ranges[@]}"; do
+    for c in $(git rev-list --no-merges "$r"); do
+        files="$(git diff-tree --root --no-commit-id --name-only -r "$c")"
+        ios=false; android=false
+        grep -qE '^ios/(.+/)?Sources/' <<<"$files" && ios=true
+        grep -qE '^android/[^/]+/src/main/' <<<"$files" && android=true
+        [ "$ios" = "$android" ] && continue
+        git log -1 --format=%B "$c" | grep -qE '^(Platform-Behind: {{STORI_KEY}}-[0-9]+|Platform-Only: .+)$' && continue
+        lonely+=("$(git log -1 --format='%h %s' "$c")")
+    done
+done
+if [ ${#lonely[@]} -gt 0 ]; then
+    echo "pre-push: these change one platform only and don't say so (Platform-Behind: {{STORI_KEY}}-n, or Platform-Only: why):" >&2
+    printf '  %s\n' "${lonely[@]}" >&2
+    exit 1
+fi
+
+# Generated sources (under generated/ or Generated/) and tests may exceed it.
+step "500 lines"
+long=()
+while IFS= read -r f; do
+    n=$(wc -l <"$f" | tr -d " ")
+    if [ "$n" -gt 500 ]; then long+=("$f: $n lines"); fi
+done < <(git ls-files -- ios android | grep -E '\.(swift|kt)$' | grep -vE '/([Gg]enerated|[Tt]ests?|test|androidTest)/|Tests?\.(swift|kt)$' || true)
+if [ ${#long[@]} -gt 0 ]; then
+    echo "pre-push: these source files are over 500 lines (conventions.md, Technical); split them:" >&2
+    printf '  %s\n' "${long[@]}" >&2
+    exit 1
+fi
+
+step "secret scan"
+command -v gitleaks >/dev/null || { echo "pre-push: gitleaks is not installed (brew install gitleaks)" >&2; exit 1; }
+for r in "${ranges[@]}"; do
+    gitleaks git --no-banner --redact --log-opts="$r" . >/dev/null 2>&1 \
+        || { echo "pre-push: gitleaks found a secret in $r (run: gitleaks git --redact --log-opts=\"$r\" .)" >&2; exit 1; }
+done
+
+echo "pre-push: green"

@@ -1,0 +1,48 @@
+# Store releases. The lanes live in nusability/nann and are imported at a pinned tag (nann ADR 0003);
+# this file only says what is specific to {{GAME_NAME}}. Guide, lanes and what stays manual:
+# nann docs/releasing-to-the-stores.md
+#
+#   bundle exec fastlane ios build_upload          → TestFlight
+#   bundle exec fastlane android upload_internal   → Play internal testers
+#   bundle exec fastlane lanes                     → all of them
+#
+# Layout the lanes read (all under fastlane/):
+#   metadata/ios/<locale>/*.txt      the App Store page   (ios pull_metadata fills it from the store)
+#   screenshots/ios/<locale>/        App Store screenshots
+#   metadata/android/<locale>/       the Play listing, changelogs/<versionCode>.txt, images/
+#   app_privacy_details.json         Apple's privacy labels: the source of truth for the form
+#   data_safety.json                 Play's Data safety answers: the source of truth for the form
+# The two privacy files start as what the platform collects (an install id and events, for
+# analytics). Add crash data if the game reports errors to Bugsink, and anything else it collects.
+
+import_from_git(url: "https://github.com/nusability/nann.git",
+                path: "fastlane/Fastfile", branch: "fastlane-1")
+
+# Filled in by /graduate, once ios/ and android/ exist. Until then every lane stops and says so.
+# The id is in.nann.<push name without hyphens>, the same on both stores, and never changes once a
+# store has seen it (conventions.md).
+#
+# push_app(
+#   bundle_id: "in.nann.<name>",
+#   ios: {
+#     project: "ios/<Name>.xcodeproj", scheme: "<Name>", xcodegen: "ios",
+#     submission: {
+#       add_id_info_uses_idfa: false,
+#       export_compliance_uses_encryption: false,
+#       content_rights_contains_third_party_content: false,
+#     },
+#   },
+#   android: { dir: "android" },
+# )
+#
+# platform :ios do
+#   private_lane :preflight do
+#     scan(project: "ios/<Name>.xcodeproj", scheme: "<Name>", device: "iPhone 17 Pro")
+#   end
+# end
+#
+# platform :android do
+#   private_lane :preflight do
+#     gradle(project_dir: "android", task: "testDebugUnitTest")
+#   end
+# end

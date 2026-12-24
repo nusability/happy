@@ -1,0 +1,28 @@
+{
+  "$comment": "Play's Data safety form, as data. Play has no API for it: enter the console's answers from this file, never independently of it. Starts as what the nann platform collects (push/docs/using-the-platform.md).",
+  "data_collected": [
+    {
+      "category": "App activity",
+      "type": "App interactions",
+      "collected": true,
+      "shared": false,
+      "optional": false,
+      "purposes": ["Analytics"],
+      "ephemeral": false
+    },
+    {
+      "category": "Device or other IDs",
+      "type": "Device or other IDs",
+      "$why": "The install id: a random UUID made on first launch, not derived from the device.",
+      "collected": true,
+      "shared": false,
+      "optional": false,
+      "purposes": ["Analytics"],
+      "ephemeral": false
+    }
+  ],
+  "security": {
+    "encrypted_in_transit": true,
+    "deletion_request_mechanism": "The player sends the install id shown in Settings › About; push/infra/ingest-forget.sh deletes its events."
+  }
+}
